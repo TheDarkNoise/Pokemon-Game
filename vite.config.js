@@ -20,7 +20,10 @@ export default defineConfig({
   plugins: [rotaAdmin],
   server: {
     port: 5300,
-    host: true
+    host: true,
+    // Preserve Vite's normal deny patterns and keep account data/backups
+    // out of the development server's raw filesystem responses.
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/servidor/dados/**'] }
   },
   preview: {
     port: 5300,

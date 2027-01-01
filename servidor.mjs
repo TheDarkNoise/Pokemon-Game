@@ -1,3 +1,4 @@
+import { openAccountStore } from './servidor_contas.mjs';
 import { pagarRecompensaMissao } from './servidor_missoes.mjs';
 import { usarItemLocal } from './servidor_itens.mjs';
 import { aplicarEstadoLocal, prepararEstadoLocal } from './servidor_estado_local.mjs';
@@ -182,14 +183,25 @@ function recuperarRecompensasMissao(c) {
 
 // ── Persistência ────────────────────────────────────────────────────────────
 const contasArq = nodePath.join(DADOS, 'contas.json');
-let contas = {};
-try { contas = JSON.parse(fs.readFileSync(contasArq, 'utf8')); } catch {}
+// Fail closed if saved accounts cannot be read; never silently start empty.
+let contaStore;
+try { contaStore = openAccountStore(contasArq); }
+catch (e) { console.error('[accounts] Startup blocked:', e.code || 'ERROR', e.message); process.exit(1); }
+const contas = contaStore.accounts;
 
 /* Gravação: antes era fs.writeFileSync A CADA mutação (inclusive em cada captura/missão), reescrevendo o contas.json inteiro
    e travando o event loop. Agora `salvarContas()` AGRUPA as gravações de jogo (debounce ~500ms) e `salvarContasJa()` grava na
    hora para o que não pode perder (criar conta, login, senha, apagar). Ao encerrar, descarrega o pendente pra não perder save. */
 let _salvarPend = null;
-function gravarContasDisco() { try { fs.writeFileSync(contasArq, JSON.stringify(contas, null, 2)); } catch (e) { console.error('Falha ao salvar contas:', e.message); } }
+function gravarContasDisco() {
+  try { contaStore.save(); }
+  catch (e) {
+    // Do not acknowledge a failed immediate save as successful or keep
+    // accepting mutations after storage failure. PM2 may restart safely.
+    console.error('[accounts] Save failed; stopping server:', e.code || 'ERROR', e.message);
+    process.exit(1);
+  }
+}
 function salvarContasJa() { if (_salvarPend) { clearTimeout(_salvarPend); _salvarPend = null; } gravarContasDisco(); }
 function salvarContas() { if (!_salvarPend) _salvarPend = setTimeout(() => { _salvarPend = null; gravarContasDisco(); }, 500); }
 process.on('SIGINT', () => { salvarContasJa(); process.exit(0); });
